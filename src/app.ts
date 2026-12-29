@@ -36,6 +36,16 @@ app.use("/orders", async (c, next) => {
   await next();
 });
 
+// Root status page: the preview points here, and this is a backend-only API,
+// so give humans a friendly signpost instead of a bare 404.
+app.get("/", (c) =>
+  c.json({
+    name: "fylde-mini API",
+    status: "ok",
+    endpoints: ["GET /products", "POST /orders", "GET /orders/:id", "POST /webhooks/payment"],
+  }),
+);
+
 // Products
 app.get("/products", (c) => c.json({ data: db.products }));
 
