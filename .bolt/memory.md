@@ -2,30 +2,36 @@
 
 ## Product intent & audience
 
-- Backend TypeScript API (Node server), likely UK pricing/dispatch domain: product listing, VAT-inclusive pricing, delivery fees, price locks, dispatch-date scheduling.
-- User interacts at the dev/ops level (server startup, preview health) rather than requesting features.
+- Fylde Clinic developer assessment: backend-only TypeScript API (Hono, port 3002) for a UK pricing/dispatch domain — product listing, orders, payment webhooks, referral credit, VAT-inclusive pricing, price locks, dispatch scheduling.
+- User is completing an assessment and interacts at dev/ops level; expects careful, evidence-based work (only claim results actually executed) and no GitHub submission/push without explicit approval.
 
 ## Brand personality & voice
 
-- No brand identity expressed yet.
+- No brand identity expressed; user values rigor, honesty about limitations, and not inventing bugs or features.
 
 ## Visual design & UX direction
 
-- No UI; server/API project. Preview simply needs the server to boot and answer requests.
+- No UI by design; blank preview is expected for this backend API. Do not create a frontend. Preview is healthy when the server boots and answers requests (e.g. `GET /products` → 200).
 
 ## Decisions, constraints & rationale
 
-- Correct project layout (established after files were found unpacked at root): app entry `src/server.ts`; domain logic in `src/lib/` (`pricing`, `dispatch`); tests in `test/` (14 tests, all passing).
-- Domain rules implemented and test-locked:
-  - Price locks last exactly 25 days to the hour.
-  - UK shelf prices include VAT — VAT is extracted from price, not added on top.
-  - Totals numerically add delivery fee (was previously string-concatenated).
-  - Dispatch dates: weekdays only; afternoon approvals roll to next day; weekends roll to Monday; closure dates (e.g. bank holidays) skipped; handles UK summer/winter time (BST/GMT).
-- Server verified booting and answering live product-list requests; typecheck clean.
-- No `.bolt/prompt` instructions exist yet.
+- Project layout: entry `src/server.ts`; Hono app `src/app.ts`; in-memory DB in `src/db.ts` (with `resetDb()` seed); domain logic `src/lib/pricing.ts` and `src/lib/dispatch.ts`; shared types `src/types.ts` (`Money` is a 2-decimal string, matching Postgres `numeric`). Tests in `test/`.
+- Endpoints: `GET /products` (public), `POST /orders` (authed), `GET /orders/:id` (authed), `POST /webhooks/payment` (secret header).
+- Five confirmed bugs fixed, each with a regression test (preserve architecture, don't remove/weaken tests):
+  1. `app.ts` — order viewing leaked other patients' orders; now scoped to owner, returns 404 (not 403) to avoid id probing.
+  2. `app.ts` — duplicate payment webhooks re-awarded referral credit; now early-return if already paid, credit only on the user's first order.
+  3. `app.ts` — quantity accepted 0/negative/fractional; now `z.number().int().min(1)` → 400.
+  4. `pricing.ts` — price lock used first matching order instead of most recent dispatched pen order; now scans for latest `dispatchedAt`.
+  5. `pricing.ts` — order total concatenated delivery fee as a string; now numeric sum with `toFixed(2)`.
+- Earlier fixes still in place: 25-day price lock to the hour; UK VAT extracted from shelf price, not added.
+- Domain rules: weekday-only dispatch; approvals before 12:00 UK same day (12:00 exactly rolls over); weekends → Monday; closure dates skipped; Europe/London DST via `Intl`.
+- Verification status: 18/18 tests pass (14 original + regression tests), `tsc --noEmit` clean, server boots and responds 200.
+- Constraints: do not modify unrelated files; no frontend; no git commit/push without approval (no repo exists yet).
 
 ## Open questions & assumptions
 
-- Assumed UK market (VAT, bank holidays, BST/GMT) — inferred from tests, unconfirmed by user.
-- Whether a frontend/preview UI will ever be needed.
-- Whether test/CI infrastructure beyond the local suite is desired.
+- UK market assumed (VAT, bank holidays, BST/GMT) — inferred from tests, unconfirmed by user.
+- Dispatch self-tests for summer BST and exact-12:00 boundary not yet written (file invites them).
+- Whether the "unimplemented dispatch function" counts toward the five-bug minimum — left out pending assessment clarity; dispatch is implemented per rules.
+- Remaining limitations: in-memory data (resets on restart), mock `x-user-id` header auth, hardcoded webhook test secret (secret value not stored in memory).
+- Whether CI or infrastructure beyond the local vitest suite is desired.
