@@ -45,7 +45,7 @@ const createOrderSchema = z.object({
     .array(
       z.object({
         productId: z.number(),
-        quantity: z.number(),
+        quantity: z.number().int().min(1),
       }),
     )
     .min(1),
@@ -90,8 +90,10 @@ app.post("/orders", async (c) => {
 
 // View one order
 app.get("/orders/:id", (c) => {
+  const userId = c.get("userId");
   const id = Number(c.req.param("id"));
-  const order = db.orders.find((o) => o.id === id);
+  // 404 (not 403) so the API does not reveal that another patient's order exists
+  const order = db.orders.find((o) => o.id === id && o.userId === userId);
   if (!order) return c.json({ error: "Not found" }, 404);
   return c.json({ data: order });
 });
@@ -116,14 +118,23 @@ app.post("/webhooks/payment", async (c) => {
   if (!order) return c.json({ error: "Not found" }, 404);
 
   if (parsed.data.status === "paid") {
+    // Providers retry webhooks, so a repeated "paid" for an already-paid
+    // order must be a no-op: no status change, no referral re-credit.
+    if (order.status === "paid") return c.json({ ok: true });
     order.status = "paid";
     order.paymentId = parsed.data.paymentId;
 
     const customer = db.users.find((u) => u.id === order.userId);
     if (customer?.referredBy) {
-      const referrer = db.users.find((u) => u.id === customer.referredBy);
-      if (referrer) {
-        referrer.credit = (Number(referrer.credit) + REFERRAL_REWARD).toFixed(2);
+      // The reward is for the friend's FIRST order only, not every order.
+      const isFirstOrder = !db.orders.some(
+        (o) => o.userId === order.userId && o.id < order.id,
+      );
+      if (isFirstOrder) {
+        const referrer = db.users.find((u) => u.id === customer.referredBy);
+        if (referrer) {
+          referrer.credit = (Number(referrer.credit) + REFERRAL_REWARD).toFixed(2);
+        }
       }
     }
   }
