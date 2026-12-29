@@ -33,10 +33,7 @@ export function isPriceLockActive(
   now: Date,
 ): boolean {
   if (!lastDispatch) return false;
-  const daysSince = Math.floor(
-    (now.getTime() - lastDispatch.getTime()) / DAY_MS,
-  );
-  return daysSince <= PRICE_LOCK_DAYS;
+  return now.getTime() - lastDispatch.getTime() < PRICE_LOCK_DAYS * DAY_MS;
 }
 
 /** The price a customer pays for one unit of `product` right now. */
@@ -71,13 +68,15 @@ export function computeTotals(
     if (!product) throw new Error(`Unknown product ${line.productId}`);
     const lineTotal = Number(line.unitPrice) * line.quantity;
     subtotal += lineTotal;
-    vat += (lineTotal * product.vatRate) / 100;
+    // Prices include VAT, so the VAT is the fraction contained in the line:
+    // rate / (100 + rate) of the gross amount.
+    vat += (lineTotal * product.vatRate) / (100 + product.vatRate);
   }
-  const total = subtotal + delivery;
+  const total = subtotal + Number(delivery);
   return {
     subtotal: subtotal.toFixed(2),
     vat: vat.toFixed(2),
     delivery,
-    total: String(total),
+    total: total.toFixed(2),
   };
 }
